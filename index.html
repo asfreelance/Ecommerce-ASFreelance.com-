@@ -2320,10 +2320,10 @@ document.addEventListener('DOMContentLoaded', function () {
      contactarás por WhatsApp para coordinar el pago. */
   var PAGO_ACTIVO = false;
 
-  /* Cupones de PRUEBA (solo en el navegador).
-     Valor < 1  → porcentaje (0.15 = 15 %) · Valor ≥ 1 → monto fijo en COP.
-     En la fase 2 el cupón debe validarse y aplicarse en el servidor (Supabase). */
-  var VALID_COUPONS = { 'LANZAMIENTO15': 0.15, 'ASFREELANCE': 50000 };
+  /* Códigos de descuento: se validan en Supabase (función validar_codigo) al pulsar «Aplicar».
+     Aquí solo se guarda el código ya validado. Valor < 1 → porcentaje (0.15 = 15 %) · Valor ≥ 1 → monto fijo en COP.
+     El servidor vuelve a validar el código al crear el pedido. */
+  var VALID_COUPONS = {};
 
   var CATEGORIES = [
     { id: 'all',    label: 'Todos',          icon: 'fa-border-all' },
@@ -3004,9 +3004,19 @@ document.addEventListener('DOMContentLoaded', function () {
     if (state.coupon) { state.coupon = null; inp.value = ''; setCouponMsg('', ''); renderCart(); inp.focus(); return; }   // «Quitar»
     var code = inp.value.trim().toUpperCase().replace(/\s+/g, '');
     if (!code) { setCouponMsg('Escribe tu código de canje.', 'err'); inp.focus(); return; }
-    if (!Object.prototype.hasOwnProperty.call(VALID_COUPONS, code)) { setCouponMsg('Ese código de canje no es válido o ya venció.', 'err'); inp.select(); return; }
-    state.coupon = code;
-    renderCart();                                   // recalcula el total visible al instante
+    var btn = $('svc-coupon-apply'); btn.disabled = true; setCouponMsg('Validando…', '');
+    var ctl = ('AbortController' in window) ? new AbortController() : null, to = setTimeout(function () { if (ctl) ctl.abort(); }, 6000);
+    fetch(SUPABASE_URL + '/rest/v1/rpc/validar_codigo', {
+      method: 'POST', headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_codigo: code }), signal: ctl ? ctl.signal : undefined
+    }).then(function (r) { if (!r.ok) throw new Error('http'); return r.json(); }).then(function (j) {
+      if (!j || !j.valido) { setCouponMsg('Ese código de canje no es válido o ya venció.', 'err'); inp.select(); return; }
+      var val = Number(j.valor) || 0;
+      VALID_COUPONS[code] = j.tipo === 'porcentaje' ? Math.min(val, 99.99) / 100 : Math.max(val, 1);
+      state.coupon = code; setCouponMsg('', '');
+      renderCart();                                 // recalcula el total visible al instante
+    }).catch(function () { setCouponMsg('No pudimos validar tu código ahora. Inténtalo de nuevo.', 'err'); })
+      .then(function () { clearTimeout(to); btn.disabled = false; });
   }
   $('svc-coupon-apply').addEventListener('click', applyCoupon);
   $('svc-coupon-in').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); applyCoupon(); } });
