@@ -3521,6 +3521,80 @@ document.addEventListener('DOMContentLoaded', function () {
   updateFab(false);
   loadRate();
   if (location.hash) handleHash();
+
+  /* =====================================================
+     DATOS EN VIVO DESDE SUPABASE (los cambias en tu panel, sin tocar el código)
+       · Precios, «Desde» y servicios activos  → tabla servicios
+       · Número de testimonios                 → tabla ajustes (clave «testimonios»)
+     Si Supabase no responde, la web sigue funcionando: usa el último dato bueno guardado
+     en el navegador y, si no hay ninguno, los valores escritos en este archivo.
+     ===================================================== */
+  function guardar(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  function leer(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
+
+  function pedir(ruta) {
+    var ctl = ('AbortController' in window) ? new AbortController() : null;
+    var t = setTimeout(function () { if (ctl) ctl.abort(); }, 5000);
+    return fetch(SUPABASE_URL + '/rest/v1/' + ruta, {
+      headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY },
+      cache: 'no-store', signal: ctl ? ctl.signal : undefined
+    }).then(function (r) { clearTimeout(t); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); },
+            function (e) { clearTimeout(t); throw e; });
+  }
+
+  function pintarOferta() {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-svc-price]'), function (el) {
+      var s = byId[el.getAttribute('data-svc-price')];
+      if (el.dataset.desde === undefined) el.dataset.desde = /^Desde/.test(el.textContent.trim()) ? '1' : '';   // respeta el «Desde» que ya escribiste en la oferta
+      if (s) el.textContent = ((s.from || el.dataset.desde) ? 'Desde ' : '') + '$' + nf.format(s.price) + ' COP';
+    });
+  }
+
+  function aplicarCatalogo(rows) {
+    if (!Array.isArray(rows)) return;
+    var cambio = false;
+    rows.forEach(function (r) {
+      var s = byId[r && r.id];
+      if (!s) return;
+      if (r.activo === false) {                      // servicio apagado en el panel: se quita de la web
+        delete state.cart[s.id];
+        var card = cardById[s.id]; if (card && card.parentNode) card.parentNode.removeChild(card);
+        SERVICES.splice(SERVICES.indexOf(s), 1); delete byId[s.id]; delete cardById[s.id];
+        cambio = true; return;
+      }
+      var p = Number(r.precio_cop);
+      if (!isFinite(p) || p < 0 || Math.floor(p) !== p) return;   // dato raro: se ignora
+      var desde = !!r.precio_desde;
+      if (s.price !== p || !!s.from !== desde) {
+        s.price = p; s.from = desde; cambio = true;
+        var card2 = cardById[s.id], wa = card2 && card2.querySelector('a[aria-label^="Cotizar"]');
+        if (wa) wa.href = waLink(s);
+      }
+    });
+    if (cambio) { paintPrices(false); update(); }
+    pintarOferta();
+  }
+
+  function aplicarAjustes(a) {
+    if (!a || typeof a.testimonios !== 'number') return;
+    window.ASF_AJUSTES = { testimonios: a.testimonios };
+    document.dispatchEvent(new CustomEvent('asf:ajustes'));
+  }
+
+  var cacheCat = leer('asf_catalogo'); if (cacheCat) aplicarCatalogo(cacheCat);
+  var cacheAj = leer('asf_ajustes');   if (cacheAj) aplicarAjustes(cacheAj);
+  pintarOferta();
+
+  pedir('servicios?select=id,precio_cop,precio_desde,activo').then(function (rows) {
+    if (!Array.isArray(rows) || !rows.length) return;
+    guardar('asf_catalogo', rows); aplicarCatalogo(rows);
+  }).catch(function () { /* sin conexión con Supabase: se queda lo que ya se ve */ });
+
+  pedir('ajustes?select=clave,valor&clave=eq.testimonios').then(function (rows) {
+    var n = rows && rows[0] ? parseInt(rows[0].valor, 10) : NaN;
+    if (!isFinite(n) || n < 0) return;
+    var a = { testimonios: n }; guardar('asf_ajustes', a); aplicarAjustes(a);
+  }).catch(function () {});
 })();
 </script>
 <!-- aqui acaba la seccion de ventas -->

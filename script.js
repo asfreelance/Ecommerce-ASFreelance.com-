@@ -196,18 +196,37 @@ document.addEventListener('DOMContentLoaded', () => {
   ===================================================== */
   const testimonialFill = document.getElementById('testimonialFill');
   const testimonialCountEl = document.querySelector('.testimonial-count');
+  const testimonialBarEl = document.querySelector('.testimonial-bar');
 
   if (testimonialFill && testimonialCountEl) {
-    const tCurrent = parseInt(testimonialFill.dataset.current, 10) || 0;
     const tTarget = parseInt(testimonialFill.dataset.target, 10) || 50;
-    const tPercent = Math.min((tCurrent / tTarget) * 100, 100);
+    let tVisible = false;
+
+    // El número real llega de Supabase (panel) vía window.ASF_AJUSTES; si no llega, vale data-current del HTML
+    function tCurrent() {
+      return Math.max(0, Math.min(parseInt(testimonialFill.dataset.current, 10) || 0, tTarget));
+    }
+    function paintTestimonials(animate) {
+      const cur = tCurrent();
+      testimonialFill.style.width = ((cur / tTarget) * 100) + '%';
+      if (testimonialBarEl) testimonialBarEl.setAttribute('aria-valuenow', String(cur));
+      if (animate) { testimonialCountEl.dataset.target = cur; animateCount(testimonialCountEl); }
+      else testimonialCountEl.textContent = cur;
+    }
+    function leerAjustes() {
+      const a = window.ASF_AJUSTES;
+      if (!a || typeof a.testimonios !== 'number' || a.testimonios < 0) return;
+      testimonialFill.dataset.current = String(Math.floor(a.testimonios));
+      if (tVisible) paintTestimonials(false);   // ya se estaba viendo: se actualiza sin repetir la animación
+    }
+    document.addEventListener('asf:ajustes', leerAjustes);
+    leerAjustes();
 
     const testimonialObserver = new IntersectionObserver((entries) => {
       entries.forEach(entry => {
         if (entry.isIntersecting) {
-          testimonialFill.style.width = tPercent + '%';
-          testimonialCountEl.dataset.target = tCurrent; // el contador sube hasta el número actual, no hasta 50
-          animateCount(testimonialCountEl);
+          tVisible = true;
+          paintTestimonials(true);                // lee el valor MÁS reciente justo al aparecer
           testimonialObserver.unobserve(entry.target);
         }
       });
