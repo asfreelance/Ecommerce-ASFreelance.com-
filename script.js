@@ -1,5 +1,5 @@
 /* =====================================================
-   ATLAS SQUAD — script.js
+   AS FREELANCE — script.js
    Todo el comportamiento interactivo de la página
 ===================================================== */
 
@@ -17,35 +17,40 @@ document.addEventListener('DOMContentLoaded', () => {
   const cursorRing = document.getElementById('cursorRing');
   const isTouch = window.matchMedia('(hover: none), (pointer: coarse)').matches;
 
-  if (!isTouch) {
-    let mouseX = 0, mouseY = 0;
-    let ringX = 0, ringY = 0;
+  /* Se ve el cursor NORMAL del sistema; un anillo suave lo sigue con retraso.
+     Usa transform (más fluido que left/top) y se oculta cuando hay una ventana abierta
+     o el mouse sale de la página. */
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (cursorDot) cursorDot.style.display = 'none';
+
+  if (!isTouch && !reduceMotion && cursorRing) {
+    let mouseX = -100, mouseY = -100;
+    let ringX = -100, ringY = -100;
+    const HOVER_SEL = 'a, button, input, select, textarea, summary, label, [role="button"], .service-card, .svc-card, .contact-card, .faq-question';
 
     window.addEventListener('mousemove', (e) => {
       mouseX = e.clientX;
       mouseY = e.clientY;
-      cursorDot.style.left = mouseX + 'px';
-      cursorDot.style.top  = mouseY + 'px';
+      cursorRing.classList.add('is-active');
+    }, { passive: true });
+    document.addEventListener('mouseleave', () => cursorRing.classList.remove('is-active'));
+    window.addEventListener('mousedown', () => cursorRing.classList.add('is-down'));
+    window.addEventListener('mouseup',   () => cursorRing.classList.remove('is-down'));
+
+    // Detección por delegación: funciona también con tarjetas creadas por JavaScript
+    document.addEventListener('mouseover', (e) => {
+      cursorRing.classList.toggle('is-hover', !!(e.target.closest && e.target.closest(HOVER_SEL)));
     });
 
-    // El anillo sigue con un pequeño retraso (efecto suave)
     function animateRing() {
-      ringX += (mouseX - ringX) * 0.15;
-      ringY += (mouseY - ringY) * 0.15;
-      cursorRing.style.left = ringX + 'px';
-      cursorRing.style.top  = ringY + 'px';
+      ringX += (mouseX - ringX) * 0.18;
+      ringY += (mouseY - ringY) * 0.18;
+      cursorRing.style.transform = `translate3d(${ringX}px, ${ringY}px, 0) translate(-50%, -50%)`;
+      cursorRing.style.visibility = document.querySelector('dialog[open]') ? 'hidden' : '';
       requestAnimationFrame(animateRing);
     }
     animateRing();
-    
-    // Cambia de forma al pasar sobre elementos interactivos
-    const hoverTargets = document.querySelectorAll('a, button, .service-card, .contact-card, .faq-question');
-    hoverTargets.forEach(el => {
-      el.addEventListener('mouseenter', () => cursorRing.classList.add('is-hover'));
-      el.addEventListener('mouseleave', () => cursorRing.classList.remove('is-hover'));
-    });
-  } else {
-    cursorDot.style.display = 'none';
+  } else if (cursorRing) {
     cursorRing.style.display = 'none';
   }
 
@@ -54,6 +59,13 @@ document.addEventListener('DOMContentLoaded', () => {
   ===================================================== */
   const header = document.getElementById('siteHeader');
   const progressBar = document.getElementById('scrollProgress');
+
+  function setHeaderH() {
+    document.documentElement.style.setProperty('--header-h', header.offsetHeight + 'px');
+  }
+  window.addEventListener('resize', setHeaderH);
+  header.addEventListener('transitionend', setHeaderH);
+  setHeaderH();
 
   function onScrollHeader() {
     const scrollY = window.scrollY;
@@ -72,23 +84,49 @@ document.addEventListener('DOMContentLoaded', () => {
   const burgerBtn = document.getElementById('burgerBtn');
   const mainNav   = document.getElementById('mainNav');
 
-  burgerBtn.addEventListener('click', () => {
-    burgerBtn.classList.toggle('is-open');
-    mainNav.classList.toggle('is-open');
-  });
+  const navOverlay = document.getElementById('navOverlay');
+
+  function setMenu(open) {
+    burgerBtn.classList.toggle('is-open', open);
+    mainNav.classList.toggle('is-open', open);
+    burgerBtn.setAttribute('aria-expanded', String(open));
+    burgerBtn.setAttribute('aria-label', open ? 'Cerrar menú' : 'Abrir menú');
+    document.documentElement.classList.toggle('nav-lock', open);
+    if (navOverlay) {
+      if (open) { navOverlay.hidden = false; requestAnimationFrame(() => navOverlay.classList.add('is-on')); }
+      else { navOverlay.classList.remove('is-on'); setTimeout(() => { if (!mainNav.classList.contains('is-open')) navOverlay.hidden = true; }, 300); }
+    }
+  }
+  burgerBtn.addEventListener('click', () => setMenu(!mainNav.classList.contains('is-open')));
+  if (navOverlay) navOverlay.addEventListener('click', () => setMenu(false));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && mainNav.classList.contains('is-open')) { setMenu(false); burgerBtn.focus(); } });
+  window.addEventListener('resize', () => { if (window.innerWidth > 1280 && mainNav.classList.contains('is-open')) setMenu(false); });
 
   mainNav.querySelectorAll('.nav-link').forEach(link => {
-    link.addEventListener('click', () => {
-      burgerBtn.classList.remove('is-open');
-      mainNav.classList.remove('is-open');
-    });
+    link.addEventListener('click', () => setMenu(false));
   });
+
+  /* Botones flotantes en celular: «+» muestra Herramientas y Antiestrés */
+  const fabMore = document.getElementById('fabMore');
+  if (fabMore) {
+    fabMore.addEventListener('click', () => {
+      const open = !document.body.classList.contains('fab-open');
+      document.body.classList.toggle('fab-open', open);
+      fabMore.setAttribute('aria-expanded', String(open));
+    });
+    document.addEventListener('click', (e) => {
+      if (document.body.classList.contains('fab-open') && !e.target.closest('#fabMore, .btn-tools-floating, .btn-antiestres-floating')) {
+        document.body.classList.remove('fab-open');
+        fabMore.setAttribute('aria-expanded', 'false');
+      }
+    });
+  }
 
   /* =====================================================
      4. TYPEWRITER — eslogan escrito letra por letra
   ===================================================== */
   const typewriterEl = document.getElementById('typewriter');
-  const fullText = 'Domina tu mercado con webs que realmente venden';
+  const fullText = 'Domina tu mercado con proyectos que realmente transformen';
   let twIndex = 0;
 
   function typeWriter() {
@@ -98,7 +136,7 @@ document.addEventListener('DOMContentLoaded', () => {
       setTimeout(typeWriter, 45);
     }
   }
-  setTimeout(typeWriter, 600);
+  if (reduceMotion) typewriterEl.textContent = fullText; else setTimeout(typeWriter, 600);
 
   /* =====================================================
      5. REVEAL AL HACER SCROLL (IntersectionObserver)
@@ -212,11 +250,13 @@ document.addEventListener('DOMContentLoaded', () => {
       document.querySelectorAll('.faq-item.is-open').forEach(other => {
         if (other !== item) {
           other.classList.remove('is-open');
+          other.querySelector('.faq-question').setAttribute('aria-expanded','false');
           other.querySelector('.faq-answer').style.maxHeight = null;
         }
       });
 
       item.classList.toggle('is-open', !isOpen);
+      question.setAttribute('aria-expanded', String(!isOpen));
       answer.style.maxHeight = !isOpen ? answer.scrollHeight + 'px' : null;
     });
   });
@@ -240,6 +280,12 @@ document.addEventListener('DOMContentLoaded', () => {
   /* =====================================================
      10. PARTÍCULAS FLOTANTES (canvas 2D) — fondo del hero
   ===================================================== */
+  let heroVisible = true;
+  const heroEl = document.getElementById('hero');
+  if (heroEl && 'IntersectionObserver' in window) {
+    new IntersectionObserver((en) => { heroVisible = en[0].isIntersecting; }).observe(heroEl);
+  }
+
   const particleCanvas = document.getElementById('particleCanvas');
   const pCtx = particleCanvas.getContext('2d');
   let particles = [];
@@ -262,6 +308,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function drawParticles() {
+    if (!heroVisible) { requestAnimationFrame(drawParticles); return; }
     pCtx.clearRect(0, 0, particleCanvas.width, particleCanvas.height);
     particles.forEach(p => {
       p.x += p.vx;
@@ -289,7 +336,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   /* =====================================================
-     11. MODELO 3D — "ATLAS": estructura tipo globo (Three.js)
+     11. MODELO 3D — "ASF": estructura tipo globo (Three.js)
      Rota lentamente y reacciona al movimiento del mouse
   ===================================================== */
   const atlasCanvas = document.getElementById('atlasCanvas');
@@ -310,7 +357,7 @@ document.addEventListener('DOMContentLoaded', () => {
       antialias: true
     });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.setSize(atlasCanvas.offsetWidth, atlasCanvas.offsetHeight);
+    renderer.setSize(atlasCanvas.offsetWidth, atlasCanvas.offsetHeight, false); // false: el lienzo sigue al 100% por CSS
 
     // Grupo principal: contiene el globo wireframe y sus meridianos
     const atlasGroup = new THREE.Group();
@@ -336,7 +383,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const coreMesh = new THREE.Mesh(coreGeometry, coreMaterial);
     atlasGroup.add(coreMesh);
 
-    // Anillos orbitales (como líneas de latitud alrededor del "planeta Atlas")
+    // Anillos orbitales (como líneas de latitud alrededor dla esfera de AS Freelance)
     function createRing(radius, rotX, rotY, opacity) {
       const ringGeometry = new THREE.TorusGeometry(radius, 0.004, 8, 96);
       const ringMaterial = new THREE.MeshBasicMaterial({
@@ -388,6 +435,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     function animateAtlas() {
+      if (!heroVisible) { requestAnimationFrame(animateAtlas); return; }
       // Rotación autónoma lenta
       atlasGroup.rotation.y += 0.0016;
       coreMesh.rotation.y -= 0.0009;
@@ -405,11 +453,17 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     animateAtlas();
 
-    window.addEventListener('resize', () => {
-      camera.aspect = atlasCanvas.offsetWidth / atlasCanvas.offsetHeight;
+    // Mantiene la esfera centrada aunque el hero cambie de tamaño sin que la ventana lo haga
+    function fitAtlas() {
+      const w = atlasCanvas.offsetWidth, h = atlasCanvas.offsetHeight;
+      if (!w || !h) return;
+      camera.aspect = w / h;
       camera.updateProjectionMatrix();
-      renderer.setSize(atlasCanvas.offsetWidth, atlasCanvas.offsetHeight);
-    });
+      renderer.setSize(w, h, false);
+    }
+    window.addEventListener('resize', fitAtlas);
+    if ('ResizeObserver' in window) new ResizeObserver(fitAtlas).observe(atlasCanvas);
+    window.addEventListener('load', fitAtlas);
   }
 
   /* =====================================================
@@ -596,3 +650,20 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
 });
+
+
+/* =====================================================
+   ENLACE ACTIVO DEL MENÚ (según la sección visible)
+===================================================== */
+(function () {
+  var links = {};
+  document.querySelectorAll('#mainNav .nav-link[href^="#"]').forEach(function (a) { links[a.getAttribute('href').slice(1)] = a; });
+  if (!('IntersectionObserver' in window)) return;
+  var io = new IntersectionObserver(function (entries) {
+    entries.forEach(function (en) {
+      if (!en.isIntersecting) return;
+      Object.keys(links).forEach(function (k) { links[k].classList.toggle('is-current', k === en.target.id); });
+    });
+  }, { rootMargin: '-45% 0px -50% 0px' });
+  document.querySelectorAll('main > section[id]').forEach(function (el) { io.observe(el); });
+})();
